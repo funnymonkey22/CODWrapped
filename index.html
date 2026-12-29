@@ -346,10 +346,11 @@ const GAMES ={
  cw:{id:'cold-war',name:'Black Ops Cold War',sec:'Black Ops Cold War',t:['Black Ops','Cold War','Wrapped'],from:'2020-11-13',to:'2021-11-05',wzTo:'2021-11-04',nk:30,lite:1,badRd:1},
  mw19:{id:'mw19',name:'Modern Warfare (2019)',sec:'Modern Warfare',t:['Modern','Warfare','Wrapped'],from:'2019-10-25',to:'2020-11-13',wzTo:'2020-11-12',nk:30,r1:1,lite:1}};
 const GO = ["bo7", "bo6", "mw3", "mw2", "vg", "cw", "mw19"];
-for (const g of Object.values(GAMES)) {
+/* months that come up in more than one year, so their dates need the year */
+const dupMonths = (from, to) => {
   const c = {};
-  let [y, m] = g.from.split("-").map(Number);
-  const [ty, tm] = g.to.split("-").map(Number);
+  let [y, m] = from.split("-").map(Number);
+  const [ty, tm] = to.split("-").map(Number);
   while (y < ty || (y === ty && m <= tm)) {
     const k = String(m).padStart(2, "0");
     c[k] = (c[k] || 0) + 1;
@@ -358,8 +359,9 @@ for (const g of Object.values(GAMES)) {
       y++;
     }
   }
-  g.dup = new Set(Object.keys(c).filter((k) => c[k] > 1));
-}
+  return new Set(Object.keys(c).filter((k) => c[k] > 1));
+};
+for (const g of Object.values(GAMES)) g.dup = dupMonths(g.from, g.to);
 let GM = GAMES.bo7;
 const old = () => GM.id !== "bo7";
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -626,7 +628,7 @@ function lifeTotals(raw) {
         if (f !== "ts" && r[f] > c[f]) c[f] = r[f];
       });
   });
-  const T = { k: 0, d: 0, w: 0, l: 0, g: 0, s: 0, h: 0, m: 0, odd: 0 };
+  const T = { k: 0, d: 0, w: 0, l: 0, g: 0, s: 0, h: 0, m: 0, odd: 0, last: rows[rows.length - 1].ts };
   sg.forEach((q) => {
     const g = Math.max(q.n, q.w + q.l + q.t);
     T.g += g;
@@ -739,7 +741,8 @@ function compute(data, o) {
   GM = o.g || GAMES.bo7;
   const NK = GM.nk;
   const tz = mkTZ(o.tz),
-    inR = (l) => l.ymd >= o.from && l.ymd <= o.to;
+    /* only BO7 has date limits */
+    inR = (l) => old() || (l.ymd >= o.from && l.ymd <= o.to);
   const R = {};
   let all = data.mp
     .map((x) => {
@@ -881,8 +884,24 @@ function compute(data, o) {
     S.lv = bands
       .map(([a, b, l]) => {
         const x = pm.filter((r) => r.rk >= a && r.rk <= b);
-        return [l, sum(x, (r) => r.k) / (sum(x, (r) => r.d) || 1), x.length];
+        if (GM.lv) {
+          const c = {};
+          x.forEach((r) => (c[r.rk] = (c[r.rk] || 0) + 1));
+          const t = Object.entries(c).sort((p, q) => q[1] - p[1])[0];
+          if (t && t[1] >= 50 && t[1] >= x.length * 0.6 && t[1] < x.length) {
+            const kd = (z) => sum(z, (r) => r.k) / (sum(z, (r) => r.d) || 1),
+              on = x.filter((r) => r.rk === +t[0]),
+              off = x.filter((r) => r.rk !== +t[0]);
+            S.lvCap = { lv: +t[0], n: t[1] };
+            return [
+              [l, kd(off), off.length],
+              [`Level ${t[0]} (cap)`, kd(on), on.length],
+            ];
+          }
+        }
+        return [[l, sum(x, (r) => r.k) / (sum(x, (r) => r.d) || 1), x.length]];
       })
+      .flat()
       .filter((x) => x[2] >= 1);
     S.pmN = pm.length;
     S.mo = grp(mp, (r) => r.L.ymd.slice(0, 7)).sort((a, b) => (a.key < b.key ? -1 : 1));
@@ -1003,7 +1022,8 @@ function compute(data, o) {
     Z.maps = [...m.values()].sort((a, b) => b.h - a.h);
   }
   if (GM.lite) liteZm(R, data, o, tz, inR);
-  const inW = (l) => inR(l) && (!GM.wzTo || l.ymd <= GM.wzTo);
+  /* every game shares one Warzone list, so dates are the only way to split it */
+  const inW = (l) => (old() ? l.ymd >= GM.from && l.ymd <= (GM.wzTo || GM.to) : inR(l));
   let wr = (data.wz || [])
     .map((x) => {
       const ts = D8(x["UTC Timestamp"]);
@@ -1110,6 +1130,19 @@ function compute(data, o) {
   R._mp = mp;
   R._zr = zr;
   R._eg = eg;
+  R.zRaw = (data.zm || []).length;
+  R.from = o.from;
+  R.to = o.to;
+  if (old()) {
+    const dl = [...(R.mp ? mp : []), ...(R.zm ? zr : []), ...(R.zl ? R.ZL.rows : []), ...(R.wz ? wr : [])].map((r) => r.L.ymd).sort();
+    if (dl.length) {
+      R.from = dl[0];
+      R.to = dl[dl.length - 1];
+    }
+    R.weeks = new Set(dl.map((d) => Math.floor(Date.parse(d) / (7 * DAYMS)))).size;
+    GM.dup = dupMonths(R.from, R.to);
+    if (S.LT) S.LT.lastY = tz(S.LT.last).ymd;
+  }
   try {
     extra(R, o);
   } catch (e) {
@@ -1118,6 +1151,8 @@ function compute(data, o) {
   return R;
 }
 
+const MELEE =
+  /^(default )?(melee|.*knife|.*blade|sledge ?hammer|wakizashi|e-?tool|machete|sai|mace|battle ?axe|.*\baxe|baseball bat|hammer (&|and) sickle|scythe|cane|fists?|bare hands|katana|sword|.*riot shield|kodachis|dual kodachis|karambit|kali sticks|ballistic knife|combat shield|spatha|sawtooth|dagger|crowbar)$/i;
 function liteZm(R, data, o, tz, inR) {
   let z = data.zm
     .map((x) => {
@@ -1143,7 +1178,7 @@ function liteZm(R, data, o, tz, inR) {
         fu: f(x["Field Upgrade"]).replace(/ Tier [IVX]+$/, ""),
         ex: (/success|win|exfil/i.test(x["Match Outcome"] || "") && !/fail/i.test(x["Match Outcome"] || "")) || x["Exfil Success"] === "Yes",
         res: f(x["Match Outcome"]),
-        wp: f(x.Weapon),
+        wp: MELEE.test(f(x.Weapon).trim()) ? "" : f(x.Weapon),
         su: num(x.Suicides),
         mv: num(x.Moving),
         pc: num(x.Players),
@@ -1735,7 +1770,9 @@ const nameLine = (t, s, seed) => {
       .replace(/ (hardcore|24 7|moshpit|mosh pit|10v10|12v12|20v20|32v32|3v3|2v2|6v6|night|winter|2)$/, ""),
     h = (x) => (Object.prototype.hasOwnProperty.call(T, x) ? T[x] : null),
     l = h(k) || h(b);
-  return l ? (/[.!?)]$/.test(l) ? l : l + ".") : null;
+  if (!l) return null;
+  const q = old() ? l.replace(/, (animated )?all year( long)?/, (m, a) => (a ? ", always animated" : ", every time")).replace(/ all year( long)?/, " nonstop").replace(/^A year on /, "Living on ") : l;
+  return /[.!?)]$/.test(q) ? q : q + ".";
 };
 const ZMAP = (s) => {
   const raw = String(s || "").trim(),
@@ -1754,7 +1791,7 @@ function extra(R, o) {
     S = R.S,
     mp = R._mp || [],
     zr = R._zr || [];
-  X.rdays = Math.max(1, Math.round((Date.parse(o.to) - Date.parse(o.from)) / DAYMS) + 1);
+  X.rdays = Math.max(1, Math.round((Date.parse(R.to) - Date.parse(R.from)) / DAYMS) + 1);
   if (mp.length) {
     const dg = AGG(mp, (r) => r.L.ymd).sort((a, b) => (a.key < b.key ? -1 : 1));
     X.days = dg.length;
@@ -1809,10 +1846,10 @@ function extra(R, o) {
     ].map(([l, x]) => ({ l, n: x.length, kd: sum(x, (r) => r.k) / (sum(x, (r) => r.d) || 1) }));
     const hg = AGG(mp, (r) => r.L.h);
     X.bestHr = TOPB(hg, (x) => x.kd, 20);
-    const wg = AGG(mp, (r) => Math.floor((Date.parse(r.L.ymd) - Date.parse(o.from)) / (7 * DAYMS)));
+    const wg = AGG(mp, (r) => Math.floor((Date.parse(r.L.ymd) - Date.parse(R.from)) / (7 * DAYMS)));
     X.busyWk = wg.reduce((a, b) => (b.n > a.n ? b : a));
     X.busyWkDate = (() => {
-      const t = new Date(Date.parse(o.from) + X.busyWk.key * 7 * DAYMS);
+      const t = new Date(Date.parse(R.from) + X.busyWk.key * 7 * DAYMS);
       return SD(t.toISOString().slice(0, 10));
     })();
     X.moG = AGG(mp, (r) => r.L.ymd.slice(0, 7)).sort((a, b) => (a.key < b.key ? -1 : 1));
@@ -1962,6 +1999,12 @@ const WS = (l) =>
     .replace(/[^a-z ]/g, " ")
     .split(/\s+/)
     .filter((w) => w.length >= 4 && !/^(your|with|that|this|from|more|than|times|most|best)$/.test(w));
+/* true while drawing slides that only cover part of the matches: totals there would look far too low */
+let PART = false;
+const LOW = (l) =>
+  /^(in |on |months? |days?\b|played as|in-game time|finishing moves|different (maps|modes)|maps (with|played)|modes with|times in a row|operators used|operator skins|weekday \/ weekend multi)/.test(l) ||
+  /\d\+ kill games?$/.test(l) ||
+  (/^(games?|match|matches|kills?|deaths?|assists?|headshots?|wins?|damage|shots|XP|points)\b/.test(l) && (!/\bper\b/.test(l) || /per (map|day|active day)\b/.test(l)));
 function mkPick(seed) {
   const used = new Set(),
     usedL = new Set(),
@@ -1978,6 +2021,7 @@ function mkPick(seed) {
     const c = [];
     pool.forEach((t) => {
       if (filt && !filt(t)) return;
+      if (old() && /\byears?\b|twelve months/i.test(t)) return;
       if (old() && ((!GM.pm && /Prestige/.test(t)) || (GM.nk !== 30 && /30 club|at 29/.test(t)))) return;
       if (
         /^(kills against the AI|kills in Warzone|zombies eliminated|essence earned|rounds survived|matches with|of kills were headshots|hours of in-game)\b/i.test(
@@ -1999,7 +2043,8 @@ function mkPick(seed) {
     return /[.!?)]$/.test(s) ? s : s + ".";
   };
   const pool = (list, max, min, rot) => {
-    const v = [];
+    const v = [],
+      lows = [];
     for (const f of list) {
       let x = null;
       try {
@@ -2028,8 +2073,13 @@ function mkPick(seed) {
         (s.length >= 3 && usedV.has(s) && usedV.get(s).some((w) => WS(x[1]).some((z) => w.includes(z) || z.includes(w))))
       )
         continue;
+      if (PART && LOW(String(x[1]))) {
+        lows.push(x);
+        continue;
+      }
       v.push(x);
     }
+    if (v.length < (min || 3)) v.push(...lows.slice(0, (min || 3) - v.length));
     if (v.length < (min || 3)) return null;
     let head = v.slice(0, Math.min(max, rot === undefined ? 4 : rot)),
       tail = v.slice(head.length);
@@ -2106,7 +2156,7 @@ function moreStats(R, o) {
       return g;
     },
     H12 = (h) => (h % 12 || 12) + (h < 12 ? " AM" : " PM"),
-    listed = LT ? ", listed matches" : "";
+    listed = "";
   const D = by((x) => x.L.ymd),
     MO = by((x) => x.L.ymd.slice(0, 7)),
     WD = by((x) => x.L.wd),
@@ -2286,7 +2336,7 @@ function moreStats(R, o) {
         const q = WD.filter((x) => x.n >= 5).sort((a, b) => a.n - b.n)[0];
         return WD.length === 7 && q ? [q.k + "s", "your quietest day of the week"] : null;
       },
-      () => (r[0] ? [SD(r[0].L.ymd), "first match" + (LT ? " in the file" : "")] : null),
+      () => (r[0] ? [SD(r[0].L.ymd), LT ? "first saved match" : "first match"] : null),
     ],
   };
   const zr = R._zr || [];
@@ -2383,6 +2433,7 @@ const slideName = (k, R, seed) => {
   const l = NAMES[k].filter(([, ok]) => !ok || ok(R.Z)).map((x) => x[0]);
   return l[Math.abs(seed * 3 + HASH("name" + k)) % l.length];
 };
+const DMZN = "Activision groups Warzone and DMZ together here. That is an error on their end, and unfortunately nothing can be done about it.";
 function buildSlides(R, o) {
   const S = R.S,
     Z = R.Z,
@@ -2395,6 +2446,7 @@ function buildSlides(R, o) {
     add = (items, deco) => {
       out.push({ items, deco });
     };
+  PART = false;
   const { hp, pool, cap } = mkPick(seed);
   GM = o.g || GAMES.bo7;
   const LT = S.LT,
@@ -2402,8 +2454,11 @@ function buildSlides(R, o) {
     TD = LT ? LT.d : S.d,
     TM = LT ? LT.g : S.m,
     TKD = LT ? LT.k / LT.d : S.kd,
-    LN_ = LT ? `Totals come from your file's running counters. Maps, modes and other details cover only the ${N(S.m)} matches it lists.` : "";
-  const range = `${fmtD(o.from)} – ${fmtD(o.to)}`,
+    LN_ = LT
+      ? `These totals cover all ${N(LT.g)} matches up to ${fmtD(LT.lastY)}. Activision only saved full stats, like maps and modes, for ${N(S.m)} of them.`
+      : "",
+    ALLM = LT ? ` · all ${N(LT.g)} matches` : "";
+  const range = `${fmtD(R.from)} – ${fmtD(R.to)}`,
     M = (v) => (v >= 1e6 ? (v / 1e6).toFixed(2) + "M" : N(v));
   const mpOK = R.mp && S.m >= 5,
     zmOK = R.zm && Z.m >= 5,
@@ -2484,17 +2539,21 @@ function buildSlides(R, o) {
     add([
       K(GM.name + " · " + range),
       { t: "h1", s: GM.t },
-      { t: "sub", s: `Your year in ${GM.name}. Tap or scroll to start.` },
-      BOX([
-        K(`${LT ? "First day in the file" : "First day stats"} · ${fm.wd.slice(0, 3)}, ${fmtD(d.ymd)}`),
+      { t: "sub", s: `Your ${old() ? "time" : "year"} in ${GM.name}. Tap or scroll to start.` },
+      LT
+        ? BOX([
+            K("Multiplayer"),
+            { t: "h3", s: `${N(LT.g)} matches played.` },
+            { t: "p", s: `First saved match: ${fm.wd.slice(0, 3)}, ${fmtD(d.ymd)}, ${r0.k}–${r0.d} on ${P(r0.map)}.` },
+          ])
+        : BOX([
+        K(`${"First day stats"} · ${fm.wd.slice(0, 3)}, ${fmtD(d.ymd)}`),
         { t: "h3", s: `${t12(fm)} to ${t12(d.last)}.` },
         {
           t: "p",
-          s: LT
-            ? `${N(d.n)} ${pl(d.n, "match", "matches")} listed for that day.`
-            : cap([
+          s: cap([
                 ["{n} matches before you slept.", { n: many }],
-                ["The first {n} matches of your year.", { n: many }],
+                [old() ? "Your first {n} matches." : "The first {n} matches of your year.", { n: many }],
                 ["You won {w} of your first {n}.", { w: old() && !(d.w + d.l) ? "" : d.w, n: many }],
               ]) || `${N(d.n)} ${pl(d.n, "match", "matches")}, first game to last game of your first day.`,
         },
@@ -2502,12 +2561,13 @@ function buildSlides(R, o) {
       ]),
     ]);
   } else add([K(GM.name + " · " + range), { t: "h1", s: GM.t }]);
+  const ntZ = old() && !(R.hours.zm >= 0.05) && R.zRaw > 0 && !o.zoff;
   const H = R.hours,
     hb = [
       ["Zombies", H.zm],
       [R.mpEst ? "Multiplayer (est.)" : "Multiplayer", H.mp + H.oth],
       ["Endgame & Co-op", H.eg],
-      ["Warzone (est.)", H.wz],
+      [GM.dmz ? "Warzone + DMZ (est.)" : "Warzone (est.)", H.wz],
     ]
       .filter((x) => x[1] >= 0.05)
       .sort((a, b) => b[1] - a[1]);
@@ -2516,23 +2576,30 @@ function buildSlides(R, o) {
     const tc = cardsOf(
       [
         [D1(T / 24), "full days of match time"],
-        () => [D1(T / (X.rdays / 7)), "hours a week, on average"],
-        () => (X.sessMax >= 1 ? [D1(X.sessMax) + "h", "longest play session · " + SD(X.sessDate)] : null),
-        () => (X.moHrs && X.moHrs.sec > 0 ? [fh(X.moHrs.sec / 3600) + "h", "in " + MN(X.moHrs.key) + ", your busiest month"] : null),
-        () => (X.wkHrs >= 1 && X.wdHrs >= 1 ? [`${fh(X.wdHrs)}h / ${fh(X.wkHrs)}h`, "weekday / weekend multiplayer hours"] : null),
-        () => [((100 * T) / (X.rdays * 24)).toFixed(1) + "%", "of the whole year in matches"],
-        () => (X.dayHrs && X.dayHrs.sec > 0 ? [D1(X.dayHrs.sec / 3600) + "h", "longest single day · " + SD(X.dayHrs.key)] : null),
-        () => (X.days ? [N(X.days), pl(X.days, "day played", "days played")] : null),
-        () => (X.perDay ? [D1(X.perDay), "matches per active day"] : null),
-        () => (X.days ? [D1(T / X.days) + "h", "per day you played"] : null),
-        () => [N(S.m + (R.zm ? Z.m : 0) + (R.eg ? E.n : 0) + (R.wz ? W.m : 0)), "matches across every mode"],
+        () =>
+          !old()
+            ? [D1(T / (X.rdays / 7)), "hours a week, on average"]
+            : LT
+              ? LT.s && !LT.odd
+                ? [D1(LT.s / 60 / LT.g) + " min", "average multiplayer match"]
+                : null
+              : [D1(T / R.weeks), "hours a week, in the weeks you played"],
+        () => (X.sessMax >= 1 && !LT ? [D1(X.sessMax) + "h", "longest play session · " + SD(X.sessDate)] : null),
+        () => (X.moHrs && X.moHrs.sec > 0 && !LT ? [fh(X.moHrs.sec / 3600) + "h", "in " + MN(X.moHrs.key) + ", your busiest month"] : null),
+        () => (X.wkHrs >= 1 && X.wdHrs >= 1 && !LT ? [`${fh(X.wdHrs)}h / ${fh(X.wkHrs)}h`, "weekday / weekend multiplayer hours"] : null),
+        () => (old() ? null : [((100 * T) / (X.rdays * 24)).toFixed(1) + "%", "of the whole year in matches"]),
+        () => (X.dayHrs && X.dayHrs.sec > 0 && !LT ? [D1(X.dayHrs.sec / 3600) + "h", "longest single day · " + SD(X.dayHrs.key)] : null),
+        () => (X.days && !LT ? [N(X.days), pl(X.days, "day played", "days played")] : null),
+        () => (X.perDay && !LT ? [D1(X.perDay), "matches per active day"] : null),
+        () => (X.days && !LT ? [D1(T / X.days) + "h", "per day you played"] : null),
+        () => [N((LT ? LT.g : S.m || 0) + (R.zl ? R.ZL.m : 0) + (R.zm ? Z.m : 0) + (R.eg ? E.n : 0) + (R.wz ? W.m : 0)), "matches across every mode"],
             ...OX("time"),
       ],
       2,
       2,
       2,
     );
-    const _hw = T / (X.rdays / 7),
+    const _hw = !old() ? T / (X.rdays / 7) : LT ? 0 : T / R.weeks,
       _ds = X.days / X.rdays,
       th = hp(
         "time",
@@ -2552,7 +2619,7 @@ function buildSlides(R, o) {
         BIG(fh(T)),
         { t: "h3", g: 1, s: `${T === 1 ? "hour" : "hours"} of in-game match time.` },
         th ? H2(th) : null,
-        BARS(hb, Math.max(...hb.map((x) => x[1])), (v) => fh(v) + "h"),
+        BARS(ntZ ? [...hb, ["Zombies", 0, "(not tracked)", true]] : hb, Math.max(...hb.map((x) => x[1])), (v) => (v ? fh(v) + "h" : "–")),
         tc,
         NOTE(
           (R.mpEst ? "In-game time only, estimated." : "In-game time only: time inside matches, from match start to match end.") +
@@ -2561,7 +2628,9 @@ function buildSlides(R, o) {
               ? " Warzone hours are estimated from the time between matches and may not be accurate, because the file has no match lengths for Warzone."
               : "") +
             (R.zm || (R.zl && R.ZL.h) ? " Zombies games under 2 minutes are not counted." : "") +
-            (R.zl && !R.ZL.h ? " The file has no time for Zombies in this game, so it is not included." : "") +
+            (R.zl && !R.ZL.h ? " Zombies hours are not in the total, because Activision did not save them for this game." : "") +
+            (ntZ && !R.zl ? " Activision saved no Zombies matches for this game, so that time is not in the total." : "") +
+            (GM.dmz && H.wz ? " DMZ is included with Warzone." : "") +
             (R.mpEst ? " Multiplayer hours are estimated the same way." : "") +
             (LT && LT.s ? " Multiplayer hours come from the running counter in your file" + (LT.odd ? ", which may include other modes." : ".") : ""),
         ),
@@ -2592,12 +2661,11 @@ function buildSlides(R, o) {
             () => (LT.w + LT.l ? [`${N(LT.w)}–${N(LT.l)}`, "wins–losses"] : null),
             () => (LT.w + LT.l ? [PC(LT.w / (LT.w + LT.l)), "win rate"] : null),
             () => (LT.s ? [fh(LT.s / 3600) + "h", "in-game time"] : null),
-            [f2(S.kd), `K/D in the ${N(S.m)} listed matches`],
-            () => (S.br ? [`${S.br.k}–${S.br.d}`, "best listed game · " + P(S.br.map)] : null),
-            () => (X.ma > 0 ? [N(X.ma), "most assists, one listed match"] : null),
-            () => (S.maxSk ? [N(S.maxSk), "longest streak, listed matches"] : null),
-            () => [N(S.a), "assists in the listed matches"],
-            () => [PC(R._mp.filter((r) => r.k > r.d).length / S.m), "of listed matches with a positive K/D"],
+            () => (LT.k > LT.d ? [N(LT.k - LT.d), "more kills than deaths"] : null),
+            () => (S.br ? [`${S.br.k}–${S.br.d}`, "best game by K/D · " + P(S.br.map)] : null),
+            () => (X.ma > 0 ? [N(X.ma), "most assists, one match"] : null),
+            () => (S.maxSk ? [N(S.maxSk), "longest streak"] : null),
+            () => [N(Math.round((100 * LT.k) / LT.d)), "kills per 100 deaths"],
           ],
           8,
           3,
@@ -2633,7 +2701,7 @@ function buildSlides(R, o) {
     const kh = hp("kd", tier, {});
     add(
       nz([
-        K("Multiplayer K/D"),
+        K("Multiplayer K/D" + ALLM),
         BIG(f2(TKD) + " K/D"),
         kh ? H2(kh) : null,
         kc ||
@@ -2657,11 +2725,10 @@ function buildSlides(R, o) {
             [D1(LT.d / LT.g), "deaths per game"],
             () => (LT.h && !LT.odd ? [cm(LT.h), "shots hit"] : null),
             () => (LT.h && LT.m && !LT.odd ? [((100 * LT.h) / (LT.h + LT.m)).toFixed(1) + "%", "accuracy"] : null),
-            [N(S.mk.k), "most kills, one listed match"],
-            () => (S.k ? [N(S.k), `kills in the ${N(S.m)} listed matches`] : null),
+            [N(S.mk.k), "most kills, one match"],
             () => (LT.h && !LT.odd ? [N(Math.round(LT.h / LT.g)), "shots hit per game"] : null),
-            () => [N(S.hs), "headshots in the listed matches"],
-            () => [N(S.d), "deaths in the listed matches"],
+            () => (LT.w ? [D1(LT.k / LT.w), "kills for every win"] : null),
+            () => (LT.l ? [D1(LT.d / LT.l), "deaths for every loss"] : null),
           ],
           8,
           3,
@@ -2696,7 +2763,7 @@ function buildSlides(R, o) {
     const klh = hp("kills", null, {});
     add(
       nz([
-        K("Multiplayer kills"),
+        K("Multiplayer kills" + ALLM),
         BIG(N(TK)),
         { t: "h3", g: 1, s: pl(TK, "kill.", "kills.") },
         klh ? H2(klh) : null,
@@ -2709,9 +2776,9 @@ function buildSlides(R, o) {
             ],
             3,
           ),
-        LT ? NOTE(LN_, 16) : null,
       ]),
     );
+    PART = !!LT;
     if (S.lv.length) {
       const lv = S.lv,
         hi = [...lv].sort((a, b) => b[1] - a[1])[0],
@@ -2724,7 +2791,7 @@ function buildSlides(R, o) {
         b20 ? `Best band with 20+ games: ${b20[0].replace("Level ", "")} at ${f2(b20[1])}` : "",
         lv.length > 1 ? `Lowest: ${lo[0].replace("Level ", "")} at ${f2(lo[1])}` : "",
         `Most games: ${mostP[0].replace("Level ", "")} (${N(mostP[2])})`,
-        X.rk0 && X.rk1 > X.rk0 ? `Level ${N(X.rk0)} to ${N(X.rk1)} this year` : "",
+        X.rk0 && X.rk1 > X.rk0 ? `Level ${N(X.rk0)} to ${N(X.rk1)}${old() ? "" : " this year"}` : "",
         X.pr1 > X.pr0 ? `${X.pr1 - X.pr0} ${pl(X.pr1 - X.pr0, "prestige", "prestiges")} earned` : "",
       ].filter(Boolean);
       const lr = old() ? R._mp.filter((r) => (GM.lv ? r.rk >= 56 : r.pr >= 11 && r.rk >= 55)) : [],
@@ -2740,7 +2807,7 @@ function buildSlides(R, o) {
                 () => [N(sum(lr, (r) => r.k)), "kills at level 56 and up"],
                 () => [N(lr.length), "matches at level 56 and up"],
                 () => [f2(sum(lr, (r) => r.k) / (sum(lr, (r) => r.d) || 1)), "K/D at level 56 and up"],
-                () => [N(Math.max(...lr.map((r) => r.rk))), "highest level in the file"],
+                () => [N(Math.max(...lr.map((r) => Math.max(r.rk, r.re)))), "highest level"],
                 () => [N(Math.max(...lr.map((r) => r.k))), "most kills in a match at level 56+"],
                 () => [N(sum(lr, (r) => r.hs)), "headshots at level 56 and up"],
               ],
@@ -2764,20 +2831,22 @@ function buildSlides(R, o) {
         K("K/D by level"),
         H2(lh),
         BARS(
-          lv.map(([b, k, c]) => [b, k, N(c) + (c == 1 ? " game" : " games"), c < 20]),
+          lv.map(([b, k, c]) => [b, k, LT ? PC(c / S.m) + " of matches" : N(c) + (c == 1 ? " game" : " games"), c < 20]),
           Math.max(3, ...lv.map((x) => x[1])) * 1.05,
         ),
         ...(lvc ? [lvc] : []),
         NOTE(
           (GM.pm || !old() ? "Prestige Master, levels 56 to 1000. " : "Levels 56 to 1250. ") +
-            (lv.some((x) => x[2] < 20) ? "Faded bands have under 20 games. " : "") +
+            (S.lvCap ? `${N(S.lvCap.n)} games were at level ${S.lvCap.lv}, where leveling stopped for that season. ` : "") +
+            (lv.some((x) => x[2] < 20) ? `Faded bands have under 20 ${LT ? "saved " : ""}games. ` : "") +
             (lvc ? "" : stats.slice(0, 3).join(" · ") + "."),
           20,
         ),
       ]);
     }
     if (S.mo.length >= 2) {
-      const mx = Math.max(...S.mo.map((x) => x.kd), 1),
+      const MB = old() && S.mo.length > 14 ? [...S.mo].sort((a, b) => b.n - a.n).slice(0, 14).sort((a, b) => (a.key < b.key ? -1 : 1)) : S.mo;
+      const mx = Math.max(...MB.map((x) => x.kd), 1),
         pk = S.peak,
         [py, pm] = pk.key.split("-");
       const mc = cardsOf(
@@ -2833,21 +2902,31 @@ function buildSlides(R, o) {
         [/peaked late/, _n >= 4 && _pi >= _n - _t && _rise],
         [/rollercoaster|Up and down|plot twist/, _sw >= 0.3],
         [/Consistency check/, _n >= 3 && _sw < 0.2],
-        [/twelve months/, S.mo.length === 12],
+        [/twelve months/, S.mo.length === 12 && !old()],
         [/peaks and the valleys|Highs and lows|Good months and bad/, _sw >= 0.15],
       ]);
       add(
         nz([
           K("Month by month"),
-          H2(hp("months", null, {}, mof) || (S.mo.length >= 8 ? "Your K/D, all year." : "Your K/D, month by month.")),
+          H2(hp("months", null, {}, mof) || (S.mo.length >= 8 && !old() ? "Your K/D, all year." : "Your K/D, month by month.")),
           COLS(
-            S.mo.map((x) => x.kd),
-            S.mo.map((x) => MON[+x.key.slice(5) - 1] + (GM.dup.has(x.key.slice(5)) ? "\n" + x.key.slice(0, 4) : "")),
-            { max: mx, show: 1, dim: S.mo.map((x) => x.n < 20) },
+            MB.map((x) => x.kd),
+            MB.map(
+              (x, i) =>
+                MON[+x.key.slice(5) - 1] +
+                (old()
+                  ? !i || MB[i - 1].key.slice(0, 4) !== x.key.slice(0, 4)
+                    ? "\n" + (MB.length > 10 ? "'" + x.key.slice(2, 4) : x.key.slice(0, 4))
+                    : ""
+                  : GM.dup.has(x.key.slice(5))
+                    ? "\n" + x.key.slice(0, 4)
+                    : ""),
+            ),
+            { max: mx, show: 1, dim: MB.map((x) => x.n < 20) },
           ),
           mc,
           NOTE(
-            `${S.hot ? `Hottest day: ${fmtD(S.hot.key)}, ${f2(S.hot.kd)} K/D over ${S.hot.n} matches. ` : ""}Faded months have under 20 matches.`,
+            `${S.hot ? `Hottest day: ${fmtD(S.hot.key)}, ${f2(S.hot.kd)} K/D over ${S.hot.n} matches. ` : ""}Faded months have under 20 ${LT ? "saved " : ""}matches.${MB.length < S.mo.length ? " Only your 14 busiest months are shown." : ""}`,
             16,
           ),
         ]),
@@ -2944,7 +3023,7 @@ function buildSlides(R, o) {
           K("Best maps by K/D"),
           H2(bh),
           BARS(
-            S.bestMaps.map((x) => [x.key, x.kd, N(x.n) + pl(x.n, " game", " games")]),
+            S.bestMaps.map((x) => [x.key, x.kd, LT ? PC(x.n / S.m) + " of matches" : N(x.n) + pl(x.n, " game", " games")]),
             Math.max(3, bm.kd * 1.05),
           ),
           cardsOf(bestList, old() ? 4 : 2, 2, 2, old() ? 1 : 2),
@@ -2968,13 +3047,11 @@ function buildSlides(R, o) {
           BARS(
             t5.map((x) => [x.key, x.n, f2(x.kd) + " K/D"]),
             t5[0].n,
-            N,
+            LT ? (v) => PC(v / S.m) : N,
+            LT ? "Share of matches" : undefined,
           ),
           cardsOf(mapList, 4, 2, 2, 0),
-          NOTE(
-            `${N(tm.n)} ${pl(tm.n, "match", "matches")} on ${tm.key}. That is ${Math.round(sh * 100)}% of ${LT ? "the listed matches" : "all your multiplayer"}.`,
-            16,
-          ),
+          LT ? null : NOTE(`${N(tm.n)} ${pl(tm.n, "match", "matches")} on ${tm.key}. That is ${Math.round(sh * 100)}% of all your multiplayer.`, 16),
         ]),
       );
     }
@@ -3064,8 +3141,8 @@ function buildSlides(R, o) {
           BARS(
             t6.map((x) => [x.key, x.n, f2(x.kd) + " K/D"]),
             t6[0].n,
-            N,
-            "Games played",
+            LT ? (v) => PC(v / S.m) : N,
+            LT ? "Share of matches" : "Games played",
           ),
           mc,
           NOTE(`Best K/D: ${bk.map((x) => `${x.key} ${f2(x.kd)}`).join(", ")}.`, 16),
@@ -3136,7 +3213,7 @@ function buildSlides(R, o) {
         K("Operators"),
         H2(oh),
         BARS(
-          t6.map((x) => [P(x.key), x.kd, N(x.n) + pl(x.n, " match", " matches")]),
+          t6.map((x) => [P(x.key), x.kd, LT ? PC(x.n / S.m) + " of matches" : N(x.n) + pl(x.n, " match", " matches")]),
           Math.max(3, ...t6.map((x) => x.kd)) * 1.05,
         ),
         ...(oc ? [oc] : []),
@@ -3245,8 +3322,8 @@ function buildSlides(R, o) {
       add(
         nz([
           K("Big games"),
-          BIG(String(cnt)),
-          { t: "h3", g: 1, s: `matches with ${thr}+ kills.` },
+          BIG(LT ? PC(cnt / S.m) : String(cnt)),
+          { t: "h3", g: 1, s: `${LT ? "of " : ""}matches with ${thr}+ kills.` },
           bh ? H2(bh) : null,
           bc ||
             CARDS(
@@ -3340,6 +3417,7 @@ function buildSlides(R, o) {
       );
     }
   }
+  PART = false;
   if (zmOK) {
     const zg = X.zg || [],
       tm = zg[0];
@@ -3606,15 +3684,16 @@ function buildSlides(R, o) {
     const wh = hp("wz", null, {});
     add(
       nz([
-        K("Warzone"),
+        K(GM.dmz ? "Warzone & DMZ" : "Warzone"),
         BIG(W.k >= 1e5 ? cm(W.k) : N(W.k)),
-        { t: "h3", g: 1, s: "kills in Warzone." },
+        { t: "h3", g: 1, s: GM.dmz ? "kills in Warzone and DMZ." : "kills in Warzone." },
         wh ? H2(wh) : null,
         wc,
         NOTE(
-          "The stats do not separate casual, normal and ranked matches." +
+          (GM.dmz ? "" : "The stats do not separate casual, normal and ranked matches.") +
+            (old() ? ` Counts ${fmtD(GM.from)} to ${fmtD(GM.wzTo || GM.to)} only, because every game shares one Warzone list.` : "") +
             (W.noOut ? " The file does not record wins for these matches." : "") +
-            (GM.dmz ? " DMZ matches may be in here too, because the file does not label them." : ""),
+            (GM.dmz ? " " + DMZN : ""),
         ),
       ]),
     );
@@ -3626,7 +3705,7 @@ function buildSlides(R, o) {
         (ws >= 0.25 ? `You lived on ${nm(tl.key)}.` : "Warzone world tour.");
       add(
         [
-          K("Warzone maps"),
+          K(GM.dmz ? "Warzone & DMZ maps" : "Warzone maps"),
           H2(ws >= 0.25 ? wmh : hp("wzspread", null, {}) || "Warzone world tour."),
           BARS(
             t5.map((x) => [nm(x.key), x.n, `${f2(x.kd)} K/D` + (W.noOut ? "" : ` · ${x.w} ${pl(x.w, "win", "wins")}`)]),
@@ -3639,10 +3718,11 @@ function buildSlides(R, o) {
           t5.some((x) => nm(x.key) === "Other maps")
             ? [NOTE(old() ? "Other maps are matches the file has no map name for." : "Other maps may include ranked Fortune's Keep, and Avalon.")]
             : [],
-        ),
+        ).concat(GM.dmz ? [NOTE(DMZN)] : []),
       );
     }
   }
+  PART = !!LT && mpOK;
   if (mpOK) {
     const hh = S.hh;
     let bi = 0,
@@ -3725,7 +3805,7 @@ function buildSlides(R, o) {
   }
   {
     const sec = [{ h: "", rows: [["Hours (in-game)", fh(R.tot)]] }];
-    let title = "Your Year.";
+    let title = old() ? "Your Story." : "Your Year.";
     if (mpOK) {
       const tm = S.maps[0],
         r = [
@@ -3805,7 +3885,7 @@ function buildSlides(R, o) {
       });
     if (wzOK)
       sec.push({
-        h: "Warzone",
+        h: GM.dmz ? "Warzone & DMZ" : "Warzone",
         rows: [
           ["Kills / K/D", `${N(W.k)} / ${f2(W.kd)}`],
           ...(W.noOut ? [] : [["Wins", N(W.w)]]),
@@ -3840,8 +3920,9 @@ function buildSlides(R, o) {
       title = tm.n / S.m >= 0.25 ? `${P(tm.key)}, Again.` : zmOK && Z.h > S.h ? `Round ${Z.best.rd}.` : `${S.modes[0].key} Season.`;
     } else if (zmOK) title = `Round ${Z.best.rd}.`;
     else if (wzOK) title = "Drop In.";
-    add([K("Your year as a book"), H2(`"${title.replace(/\.$/, ".")}"`), { t: "rc", sec }]);
+    add([K(old() ? "Your story as a book" : "Your year as a book"), H2(`"${title.replace(/\.$/, ".")}"`), { t: "rc", sec }]);
   }
+  PART = false;
   if (LT)
     out.forEach((s) => {
       const k = s.items[0];
@@ -3851,7 +3932,12 @@ function buildSlides(R, o) {
           k.s,
         )
       )
-        k.s += ` · ${N(S.m)} of ${N(LT.g)} matches`;
+{
+        const n = s.items.filter((x) => x && x.t === "note").pop(),
+          l = "Activision saved full stats for far fewer matches than you actually played, so this slide only covers those.";
+        if (n) n.s += " " + l;
+        else s.items.push(NOTE(l, 16));
+      }
     });
   return out.map((s, i) => ({ ...s, pal: i % PAL.length, th: GM.id }));
 }
@@ -3911,7 +3997,7 @@ function liteSlides(R, { seed, hp, cardsOf, nz, add, M, P }) {
     () => (Q.k || Q.h >= 1 ? [N(Q.m), pl(Q.m, "match", "matches")] : null),
     () => (Q.k && Q.h ? [fh(Q.h) + "h", "survived"] : null),
     () => (Q.rd > 1 ? [N(Q.rd), "best round"] : null),
-    () => (Q.rdF >= 5 ? [N(Q.rdF), "highest round in the file"] : null),
+    () => (Q.rdF >= 5 ? [N(Q.rdF), "highest round"] : null),
     () => [N(Q.mk), "kills in your best game"],
     () => [N(Q.ex), "successful exfils"],
     () => (Q.ex && known.length >= 5 ? [PC(Q.ex / known.length), "of matches ended in success"] : null),
@@ -4026,7 +4112,7 @@ zNote ? NOTE(zNote, 16) : null,
         K("Zombies maps"),
         H2(mh),
         BARS(
-          Q.maps.slice(0, 6).map((x) => [P(x.key), x.n, Q.k ? cm(x.k) + " kills" : x.h ? fh(x.h) + "h" : ""]),
+          Q.maps.slice(0, 10).map((x) => [P(x.key), x.n, Q.k ? cm(x.k) + " kills" : x.h ? fh(x.h) + "h" : ""]),
           tm.n,
           N,
           "Games played",
@@ -4231,9 +4317,24 @@ const ITEMS = {
       const row = i.a.slice(r, r + cols).map(([v, l]) => {
         c.font = F(800, 11, BF);
         LS(c, 0.9);
-        return { v: String(v), ls: wrap(c, String(l).toUpperCase(), iw).slice(0, 3) };
+        const q = { v: String(v), ls: wrap(c, String(l).toUpperCase(), iw).slice(0, 3), x: 0 };
+        if (old() && /[A-Za-z]{3}.* |[A-Za-z] .*[A-Za-z]{3}/.test(q.v)) {
+          c.font = F(900, vs, HF);
+          LS(c, -vs * 0.04);
+          if (c.measureText(q.v).width > iw) {
+            for (q.z = Math.round(vs * 0.8); q.z >= 9; q.z--) {
+              c.font = F(900, q.z, HF);
+              LS(c, -q.z * 0.04);
+              q.vl = wrap(c, q.v, iw);
+              if (q.vl.length <= 2 && q.vl.every((l) => c.measureText(l).width <= iw)) break;
+            }
+            if (q.vl.length === 2) q.x = q.z * 2.1 - vs * 1.15;
+            else q.vl = null;
+          }
+        }
+        return q;
       });
-      const rh = pad * 2 + vs * 1.15 + 6 + Math.max(...row.map((q) => q.ls.length)) * 14;
+      const rh = pad * 2 + vs * 1.15 + 6 + Math.max(...row.map((q) => q.ls.length * 14 + q.x));
       if (d)
         row.forEach((q, k) => {
           const cx = x + k * (cw + g);
@@ -4244,12 +4345,19 @@ const ITEMS = {
           c.lineWidth = 1;
           c.stroke();
           LS(c, 0);
-          const z = fit(c, q.v, 900, HF, vs, iw, 13);
-          LS(c, -z * 0.04);
-          txt(c, q.v, cx + pad, yy + pad + vs * 0.575, "#fff");
+          if (q.vl) {
+            const z = Math.min(...q.vl.map((l) => fit(c, l, 900, HF, q.z, iw, 8)));
+            c.font = F(900, z, HF);
+            LS(c, -z * 0.04);
+            q.vl.forEach((l, j) => txt(c, l, cx + pad, yy + pad + q.z * (0.5 + j * 1.05), "#fff"));
+          } else {
+            const z = fit(c, q.v, 900, HF, vs, iw, 13);
+            LS(c, -z * 0.04);
+            txt(c, q.v, cx + pad, yy + pad + vs * 0.575, "#fff");
+          }
           c.font = F(800, 11, BF);
           LS(c, 0.9);
-          q.ls.forEach((l, j) => txt(c, l, cx + pad, yy + pad + vs * 1.15 + 14 + j * 14, "rgba(255,255,255,.75)"));
+          q.ls.forEach((l, j) => txt(c, l, cx + pad, yy + pad + vs * 1.15 + q.x + 14 + j * 14, "rgba(255,255,255,.75)"));
         });
       yy += rh + g;
     }
@@ -4298,7 +4406,7 @@ const ITEMS = {
       if (d) {
         if (r[4]) {
           c.save();
-          c.globalAlpha = 0.4;
+          c.globalAlpha = r[3] === "–" ? 0.6 : 0.4;
         }
         ls.forEach((l, k) => txt(c, l, x, yy + (rh - bh) / 2 + lh * (k + 0.5), "#fff"));
         c.font = F(500, 11, BF);
@@ -4310,7 +4418,7 @@ const ITEMS = {
         c.fill();
         c.fillStyle = P.ac;
         rr(c, tx, ty, Math.max(th * 0.5, tw * r[2]), th, th / 2);
-        c.fill();
+        if (r[3] !== "–") c.fill();
         LS(c, 0);
         const z = fit(c, r[3], 900, HF, 15, vw + 8, 9);
         LS(c, -z * 0.03);
@@ -4388,13 +4496,13 @@ const ITEMS = {
       c.shadowColor = "transparent";
       c.font = F(900, 15, HF);
       LS(c, -0.5);
-      const rt = GM.name.toUpperCase() + " · YOUR YEAR",
+      const rt = GM.name.toUpperCase() + (old() ? " · YOUR STATS" : " · YOUR YEAR"),
         rs = Math.min(1, (rw - 28) / c.measureText(rt).width);
       if (rs < 1) c.font = F(900, 15 * rs, HF);
       txt(c, rt, rw / 2, 24, "#111", "center");
       c.font = F(500, 10, MONO);
       LS(c, 0);
-      txt(c, "YOUR YEAR, RECEIPTED", rw / 2, 40, "#111", "center");
+      txt(c, old() ? "EVERY MATCH, RECEIPTED" : "YOUR YEAR, RECEIPTED", rw / 2, 40, "#111", "center");
       cols.forEach((cl, k) => {
         const cx = pad + k * (cw + gap);
         let yy = head;
@@ -4458,6 +4566,7 @@ const LN = (c, pts, close) => {
   pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
   if (close) c.closePath();
 };
+const ARTF = { mw2: 0.35, mw3: 0.5, vanguard: 0.5, "cold-war": 0.5, mw19: 0.5 };
 const THEME = {
   bo7: {
     pal: [
@@ -4796,7 +4905,7 @@ function drawArt(c, sp, P, W, H, idx) {
   if (!t) return;
   c.save();
   c.fillStyle = c.strokeStyle = P.ac;
-  t.art(c, W, H, Math.max(W, H * 0.75), idx, idx === 0 ? 0.16 : 0.085);
+  t.art(c, W, H, Math.max(W, H * 0.75), idx, (idx === 0 ? 0.16 : 0.085) * (ARTF[sp.th] || 1));
   c.restore();
 }
 function drawBg(c, P, W, H) {
@@ -4879,10 +4988,11 @@ const cntOf = (k) => {
     inR = (r, to) => {
       const t = (r["UTC Timestamp"] || "").slice(0, 10);
       return t >= g.from && t <= to;
-    };
+    },
+    ok = (r) => k !== "bo7" || inR(r, g.to);
   return [
-    d.mp.filter((r) => inR(r, g.to)).length,
-    d.zm.filter((r) => inR(r, g.to) && !/^dungeons$/i.test(r["Game Type"] || "")).length,
+    d.mp.filter(ok).length,
+    d.zm.filter((r) => ok(r) && !/^dungeons$/i.test(r["Game Type"] || "")).length,
     d.wz.filter((r) => inR(r, g.wzTo || g.to)).length,
   ];
 };
@@ -4899,19 +5009,31 @@ function setGame(k) {
   row("i_eg", b);
   row("i_zm", b || c[1]);
   row("i_wz", b || c[2]);
-  $("cnt").textContent = `Counted from ${fmtD(g.from)} to ${fmtD(g.to)}.`;
+  const lt = !b && c[0] ? lifeTotals(DATA.mp) : null,
+    wd = `${fmtD(g.from)} to ${fmtD(g.wzTo || g.to)}`;
+  /* real match counts: the file can list one match on several rows */
+  let m = c;
+  if (!b)
+    try {
+      const q = compute(DATA, { g, from: g.from, to: g.to, tz: $("tz").value || "UTC", mp: true, zm: true, wz: true });
+      m = [q.S.m || 0, (q.zl ? q.ZL.m : q.Z.m) || 0, q.W.m || 0];
+    } catch (e) {}
+  $("cnt").textContent = b
+    ? `Counted from ${fmtD(g.from)} to ${fmtD(g.to)}.`
+    : (c[0] || c[1] ? "Every multiplayer and Zombies match in your file counts, whatever the date." : "") +
+      (c[2] ? `${c[0] || c[1] ? " " : ""}Warzone counts ${wd} only, because every game shares one Warzone list.` : "");
   say(
     b
       ? `Found ${N(c[0])} multiplayer, ${N(c[1])} Zombies and ${N(c[2])} Warzone rows between ${fmtD(g.from)} and ${fmtD(g.to)}. Choose what to include.`
       : `${g.name}: found ${[
-          [c[0], "multiplayer"],
-          [c[1], "Zombies"],
-          [c[2], "Warzone"],
+          [lt ? lt.g : m[0], "multiplayer"],
+          [m[1], "Zombies"],
+          [m[2], "Warzone"],
         ]
           .filter((x) => x[0])
           .map((x) => N(x[0]) + " " + x[1])
           .join(", ")
-          .replace(/, ([^,]*)$/, " and $1")} rows between ${fmtD(g.from)} and ${fmtD(g.to)}. Choose what to include.`,
+          .replace(/, ([^,]*)$/, " and $1")} matches in your file.${lt ? " Activision only saved maps and modes for some of the multiplayer ones." : ""} Choose what to include.`,
   );
 }
 $("games").addEventListener("change", (e) => setGame(e.target.value));
@@ -4931,7 +5053,7 @@ async function onFile(f) {
     if (!first) throw new Error("No matches were found in this file for any Call of Duty from Modern Warfare (2019) to Black Ops 7.");
     $("games").innerHTML = GO.map(
       (k) =>
-        `<label${has(k) ? "" : ' class="off"'}${GAMES[k].dmz ? ' style="flex-basis:100%;flex-wrap:wrap"' : ""}><input type="radio" name="game" value="${k}"${k === first ? " checked" : ""}${has(k) ? "" : " disabled"}> ${GAMES[k].name}${has(k) ? "" : CNT[k].some(Boolean) ? " (too few matches in your file)" : " (no matches in your file)"}${GAMES[k].dmz ? '<small style="flex-basis:100%;display:block;font-weight:400;opacity:.72;line-height:1.35;margin:-2px 0 0 21px">Unfortunately, there are no separate DMZ stats. DMZ may be combined with Warzone.</small>' : ""}</label>`,
+        `<label${has(k) ? "" : ' class="off"'}${GAMES[k].dmz ? ' style="flex-basis:100%;flex-wrap:wrap"' : ""}><input type="radio" name="game" value="${k}"${k === first ? " checked" : ""}${has(k) ? "" : " disabled"}> ${GAMES[k].name}${has(k) ? "" : CNT[k].some(Boolean) ? " (too few matches in your file)" : " (no matches in your file)"}${GAMES[k].dmz ? '<small style="flex-basis:100%;display:block;font-weight:400;opacity:.72;line-height:1.35;margin:-2px 0 0 21px">Unfortunately, there are no separate DMZ stats. DMZ is combined with Warzone.</small>' : ""}</label>`,
     ).join("");
     setGame(first);
     $("opts").style.display = "block";
@@ -4976,6 +5098,7 @@ $("make").onclick = (e) => {
         mp: $("i_mp").checked && (b7 || c[0] > 0),
         eg: $("i_eg").checked && b7,
         zm: $("i_zm").checked && (b7 || c[1] > 0),
+        zoff: !$("i_zm").checked && c[1] > 0,
         wz: $("i_wz").checked && (b7 || c[2] > 0),
       };
     if (!(o.mp || o.eg || o.zm || o.wz)) return say("Tick at least one part to include.", 1);
