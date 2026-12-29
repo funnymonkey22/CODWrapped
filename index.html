@@ -4918,6 +4918,13 @@ const THEME = {
   },
 };
 const MARK = { bo7: "BO7", bo6: "BO6", mw3: "MW3", mw2: "MW2", vanguard: "Vanguard", "cold-war": "Cold War", mw19: "MW19" };
+const LINK = "funnymonkey22.github.io/CODWrapped";
+/* same hue as the color, lifted so it still shows on a dark slide */
+const soft = (hex, a) => {
+  const v = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)),
+    m = Math.max(...v) || 1;
+  return "rgba(" + v.map((x) => Math.round((x / m) * 255 * 0.72 + 255 * 0.28)).join(",") + "," + a + ")";
+};
 function drawMark(c, sp, W) {
   const m = MARK[sp.th || "bo7"];
   if (!m) return;
@@ -4925,6 +4932,10 @@ function drawMark(c, sp, W) {
   c.font = F(900, NARROW ? 14 : 17, HF);
   LS(c, -0.3);
   txt(c, m, W - (NARROW ? 22 : 45), NARROW ? 35 : 39, "rgba(255,255,255,.62)", "right");
+  /* the site link, very faint, a lighter shade of the slide's own background color */
+  c.font = F(800, NARROW ? 10 : 12, BF);
+  LS(c, 0.2);
+  txt(c, LINK, W - (NARROW ? 22 : 45), NARROW ? 49 : 56, soft(palOf(sp).a2, 0.3), "right");
   c.restore();
 }
 const palOf = (sp) => {
