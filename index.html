@@ -309,10 +309,10 @@ option {
 <div id="msg" aria-live="polite"></div>
 <div id="opts"><span class="l" id="gl">Pick one game</span><div class="picks" id="games" role="radiogroup" aria-labelledby="gl"></div><label class="l" for="tz">Your time zone</label><select id="tz"></select>
 <div class="picks"><label><input type="checkbox" id="i_mp" checked> Multiplayer</label><label><input type="checkbox" id="i_eg" checked> Endgame &amp; co-op campaign</label><label><input type="checkbox" id="i_zm" checked> Zombies</label><label><input type="checkbox" id="i_wz" checked> Warzone</label></div>
-<button class="go" id="make" type="button">Make my Wrapped</button><p class="fine" id="cnt" style="margin-top:12px">Counted from Nov 13, 2025 to Oct 23, 2026.</p></div>
+<button class="go" id="make" type="button">Make my Wrapped</button><p class="fine" id="cnt" style="margin-top:12px">Every match in your file counts, except Warzone, which stops after Nov 5, 2026.</p></div>
 <p class="fine">Your file stays on your device. This page has no server and sends nothing anywhere. Only share the finished slides, never the file. Numbers come straight from the file and can be a little lower than the in-game screen (Black Ops 7 kills are capped at 125 per match in the export). Not affiliated with or endorsed by Activision.</p>
 </div></div>
-<div id="ctl"><button id="sv" type="button">Save this slide</button><button id="sa" type="button" style="display:none">Save all slides (zip)</button><button id="ag" type="button" style="display:none">Pick another game</button></div>
+<div id="ctl"><button id="sv" type="button">Save this slide</button><button id="sa" type="button" style="display:none">Save all slides (zip)</button><button id="ag" type="button">Pick another game</button></div>
 <script>
 const $ = (id) => document.getElementById(id);
 const N = (x) => Number(x).toLocaleString("en-US"),
@@ -338,7 +338,7 @@ const D8 = (s) => {
   return isNaN(d) ? null : d;
 };
 const GAMES ={
- bo7:{id:'bo7',name:'Black Ops 7',sec:'Black Ops 7',t:['Black Ops 7','Wrapped'],from:'2025-11-13',to:'2026-10-23',nk:30},
+ bo7:{id:'bo7',name:'Black Ops 7',sec:'Black Ops 7',t:['Black Ops 7','Wrapped'],from:'2025-11-13',to:'2026-11-05',wzTo:'2026-11-05',nk:30},
  bo6:{id:'bo6',name:'Black Ops 6',sec:'Black Ops 6',t:['Black Ops 6','Wrapped'],from:'2024-10-24',to:'2025-11-14',wzTo:'2025-11-12',nk:30,pm:1,zmaps:['Liberty Falls','Terminus','Citadelle des Morts','The Tomb','Shattered Veil','Reckoning']},
  mw3:{id:'mw3',name:'Modern Warfare III',sec:'Modern Warfare III',t:['Modern','Warfare III','Wrapped'],from:'2023-11-09',to:'2024-10-24',wzTo:'2024-10-23',nk:30,r1:1,lv:1,lite:1},
  mw2:{id:'mw2',name:'Modern Warfare II',sec:'Modern Warfare II',t:['Modern','Warfare II','Wrapped'],from:'2022-10-27',to:'2023-11-09',wzTo:'2023-11-08',nk:30,r1:1,lv:1,lite:1,dmz:1},
@@ -736,13 +736,16 @@ const grp = (rows, key) => {
   });
   return [...m.values()].map((g) => ({ ...g, kd: g.d ? g.k / g.d : g.k }));
 };
+/* true when Black Ops 7 matches span more than a year, so weekly averages use the weeks played */
+let LONG = false;
+const yo = () => old() || LONG;
 const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
 function compute(data, o) {
   GM = o.g || GAMES.bo7;
   const NK = GM.nk;
   const tz = mkTZ(o.tz),
-    /* only BO7 has date limits */
-    inR = (l) => old() || (l.ymd >= o.from && l.ymd <= o.to);
+    /* no game has date limits, except in Warzone below */
+    inR = () => true;
   const R = {};
   let all = data.mp
     .map((x) => {
@@ -1023,7 +1026,7 @@ function compute(data, o) {
   }
   if (GM.lite) liteZm(R, data, o, tz, inR);
   /* every game shares one Warzone list, so dates are the only way to split it */
-  const inW = (l) => (old() ? l.ymd >= GM.from && l.ymd <= (GM.wzTo || GM.to) : inR(l));
+  const inW = (l) => l.ymd >= GM.from && l.ymd <= (GM.wzTo || GM.to);
   let wr = (data.wz || [])
     .map((x) => {
       const ts = D8(x["UTC Timestamp"]);
@@ -1133,14 +1136,15 @@ function compute(data, o) {
   R.zRaw = (data.zm || []).length;
   R.from = o.from;
   R.to = o.to;
-  if (old()) {
-    const dl = [...(R.mp ? mp : []), ...(R.zm ? zr : []), ...(R.zl ? R.ZL.rows : []), ...(R.wz ? wr : [])].map((r) => r.L.ymd).sort();
+  {
+    const dl = [...(R.mp ? mp : []), ...(R.zm ? zr : []), ...(R.eg ? eg : []), ...(R.zl ? R.ZL.rows : []), ...(R.wz ? wr : [])].map((r) => r.L.ymd).sort();
     if (dl.length) {
       R.from = dl[0];
       R.to = dl[dl.length - 1];
     }
     R.weeks = new Set(dl.map((d) => Math.floor(Date.parse(d) / (7 * DAYMS)))).size;
     GM.dup = dupMonths(R.from, R.to);
+    LONG = !old() && Date.parse(R.to) - Date.parse(R.from) > 366 * DAYMS;
     if (S.LT) S.LT.lastY = tz(S.LT.last).ymd;
   }
   try {
@@ -2577,7 +2581,7 @@ function buildSlides(R, o) {
       [
         [D1(T / 24), "full days of match time"],
         () =>
-          !old()
+          !yo()
             ? [D1(T / (X.rdays / 7)), "hours a week, on average"]
             : LT
               ? LT.s && !LT.odd
@@ -2587,7 +2591,7 @@ function buildSlides(R, o) {
         () => (X.sessMax >= 1 && !LT ? [D1(X.sessMax) + "h", "longest play session · " + SD(X.sessDate)] : null),
         () => (X.moHrs && X.moHrs.sec > 0 && !LT ? [fh(X.moHrs.sec / 3600) + "h", "in " + MN(X.moHrs.key) + ", your busiest month"] : null),
         () => (X.wkHrs >= 1 && X.wdHrs >= 1 && !LT ? [`${fh(X.wdHrs)}h / ${fh(X.wkHrs)}h`, "weekday / weekend multiplayer hours"] : null),
-        () => (old() ? null : [((100 * T) / (X.rdays * 24)).toFixed(1) + "%", "of the whole year in matches"]),
+        () => (yo() ? null : [((100 * T) / (X.rdays * 24)).toFixed(1) + "%", "of the whole year in matches"]),
         () => (X.dayHrs && X.dayHrs.sec > 0 && !LT ? [D1(X.dayHrs.sec / 3600) + "h", "longest single day · " + SD(X.dayHrs.key)] : null),
         () => (X.days && !LT ? [N(X.days), pl(X.days, "day played", "days played")] : null),
         () => (X.perDay && !LT ? [D1(X.perDay), "matches per active day"] : null),
@@ -2599,7 +2603,7 @@ function buildSlides(R, o) {
       2,
       2,
     );
-    const _hw = !old() ? T / (X.rdays / 7) : LT ? 0 : T / R.weeks,
+    const _hw = !yo() ? T / (X.rdays / 7) : LT ? 0 : T / R.weeks,
       _ds = X.days / X.rdays,
       th = hp(
         "time",
@@ -2845,7 +2849,7 @@ function buildSlides(R, o) {
       ]);
     }
     if (S.mo.length >= 2) {
-      const MB = old() && S.mo.length > 14 ? [...S.mo].sort((a, b) => b.n - a.n).slice(0, 14).sort((a, b) => (a.key < b.key ? -1 : 1)) : S.mo;
+      const MB = S.mo.length > 14 ? [...S.mo].sort((a, b) => b.n - a.n).slice(0, 14).sort((a, b) => (a.key < b.key ? -1 : 1)) : S.mo;
       const mx = Math.max(...MB.map((x) => x.kd), 1),
         pk = S.peak,
         [py, pm] = pk.key.split("-");
@@ -3588,12 +3592,14 @@ function buildSlides(R, o) {
           [D1(Z.longest) + "h", "longest single game"],
           () => (Z.r100 ? [N(Z.r100), pl(Z.r100, "game", "games") + " to round 100+"] : null),
           () => (old() ? null : [Z.avgRd.toFixed(1), "average round per game"]),
-          () => (old() ? null : [N(Z.solo), "solo matches"]),
+          () => (old() || [...usedL].some((u) => u.startsWith("solo / squad")) ? null : [N(Z.solo), "solo matches"]),
           [N(Z.ex), "exfils completed"],
           () => (old() ? null : [Z.best.rd, "highest round"]),
           () => [N(Math.round(Z.k / Z.h)), "kills per hour"],
           () => (old() ? null : [fh(Z.h) + "h", "hours survived"]),
           () => (Z.mim ? [N(Z.mim), "Mimic kills"] : null),
+          () => (old() ? null : [N(Z.dr), "doors bought"]),
+          () => (old() ? null : [N(Z.rv), "revives"]),
           ...OX("horde"),
         ],
         8,
@@ -3691,7 +3697,7 @@ function buildSlides(R, o) {
         wc,
         NOTE(
           (GM.dmz ? "" : "The stats do not separate casual, normal and ranked matches.") +
-            (old() ? ` Counts ${fmtD(GM.from)} to ${fmtD(GM.wzTo || GM.to)} only, because every game shares one Warzone list.` : "") +
+            (old() ? ` Counts ${fmtD(GM.from)} to ${fmtD(GM.wzTo || GM.to)} only, because every game shares one Warzone list.` : R.to > GM.wzTo ? ` Warzone counts ${fmtD(GM.from)} to ${fmtD(GM.wzTo)}.` : "") +
             (W.noOut ? " The file does not record wins for these matches." : "") +
             (GM.dmz ? " " + DMZN : ""),
         ),
@@ -4988,11 +4994,10 @@ const cntOf = (k) => {
     inR = (r, to) => {
       const t = (r["UTC Timestamp"] || "").slice(0, 10);
       return t >= g.from && t <= to;
-    },
-    ok = (r) => k !== "bo7" || inR(r, g.to);
+    };
   return [
-    d.mp.filter(ok).length,
-    d.zm.filter((r) => ok(r) && !/^dungeons$/i.test(r["Game Type"] || "")).length,
+    d.mp.length,
+    d.zm.filter((r) => !/^dungeons$/i.test(r["Game Type"] || "")).length,
     d.wz.filter((r) => inR(r, g.wzTo || g.to)).length,
   ];
 };
@@ -5019,12 +5024,12 @@ function setGame(k) {
       m = [q.S.m || 0, (q.zl ? q.ZL.m : q.Z.m) || 0, q.W.m || 0];
     } catch (e) {}
   $("cnt").textContent = b
-    ? `Counted from ${fmtD(g.from)} to ${fmtD(g.to)}.`
+    ? `Every multiplayer, Zombies and Endgame match in your file counts, whatever the date. Warzone counts ${wd} only, because every game shares one Warzone list.`
     : (c[0] || c[1] ? "Every multiplayer and Zombies match in your file counts, whatever the date." : "") +
       (c[2] ? `${c[0] || c[1] ? " " : ""}Warzone counts ${wd} only, because every game shares one Warzone list.` : "");
   say(
     b
-      ? `Found ${N(c[0])} multiplayer, ${N(c[1])} Zombies and ${N(c[2])} Warzone rows between ${fmtD(g.from)} and ${fmtD(g.to)}. Choose what to include.`
+      ? `Found ${N(c[0])} multiplayer, ${N(c[1])} Zombies and ${N(c[2])} Warzone rows. Choose what to include.`
       : `${g.name}: found ${[
           [lt ? lt.g : m[0], "multiplayer"],
           [m[1], "Zombies"],
@@ -5433,7 +5438,6 @@ function ui() {
   $("sv").textContent = r ? "Save this slide" : "Preparing…";
   $("sa").style.display = last ? "inline-block" : "none";
   $("sa").disabled = k < n;
-  $("ag").style.display = last ? "inline-block" : "none";
   $("ctl").classList.toggle("last", last);
   $("sa").textContent = k < n ? `Preparing ${k}/${n}…` : isM() ? "Save all slides" : "Save all slides (zip)";
 }
