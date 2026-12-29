@@ -338,8 +338,8 @@ const D8 = (s) => {
   return isNaN(d) ? null : d;
 };
 const GAMES ={
- bo7:{id:'bo7',name:'Black Ops 7',sec:'Black Ops 7',t:['Black Ops 7','Wrapped'],from:'2025-11-13',to:'2026-11-05',wzTo:'2026-11-05',nk:30},
- bo6:{id:'bo6',name:'Black Ops 6',sec:'Black Ops 6',t:['Black Ops 6','Wrapped'],from:'2024-10-24',to:'2025-11-14',wzTo:'2025-11-12',nk:30,pm:1,zmaps:['Liberty Falls','Terminus','Citadelle des Morts','The Tomb','Shattered Veil','Reckoning']},
+ bo7:{id:'bo7',name:'Black Ops 7',sec:'Black Ops 7',t:['Black Ops 7','Wrapped'],from:'2025-11-13',to:'2026-11-05',wzTo:'2026-11-05',nk:30,ek:1},
+ bo6:{id:'bo6',name:'Black Ops 6',sec:'Black Ops 6',t:['Black Ops 6','Wrapped'],from:'2024-10-24',to:'2025-11-14',wzTo:'2025-11-12',nk:30,ek:1,pm:1,zmaps:['Liberty Falls','Terminus','Citadelle des Morts','The Tomb','Shattered Veil','Reckoning']},
  mw3:{id:'mw3',name:'Modern Warfare III',sec:'Modern Warfare III',t:['Modern','Warfare III','Wrapped'],from:'2023-11-09',to:'2024-10-24',wzTo:'2024-10-23',nk:30,r1:1,lv:1,lite:1},
  mw2:{id:'mw2',name:'Modern Warfare II',sec:'Modern Warfare II',t:['Modern','Warfare II','Wrapped'],from:'2022-10-27',to:'2023-11-09',wzTo:'2023-11-08',nk:30,r1:1,lv:1,lite:1,dmz:1},
  vg:{id:'vanguard',name:'Vanguard',sec:'Vanguard',t:['Vanguard','Wrapped'],from:'2021-11-05',to:'2022-10-27',wzTo:'2022-10-26',nk:25,r1:1,lite:1},
@@ -727,17 +727,31 @@ const grp = (rows, key) => {
   const m = new Map();
   rows.forEach((r) => {
     const k = key(r);
-    if (!m.has(k)) m.set(k, { key: k, n: 0, k: 0, d: 0, w: 0 });
+    if (!m.has(k)) m.set(k, { key: k, n: 0, k: 0, ka: 0, d: 0, w: 0 });
     const g = m.get(k);
     g.n++;
     g.k += r.k;
+    g.ka += KA(r);
     g.d += r.d;
     if (r.out === "win") g.w++;
   });
-  return [...m.values()].map((g) => ({ ...g, kd: g.d ? g.k / g.d : g.k }));
+  return [...m.values()].map((g) => ({ ...g, kd: g.d ? g.ka / g.d : g.ka }));
 };
 /* true when Black Ops 7 matches span more than a year, so weekly averages use the weeks played */
 let LONG = false;
+/* EK/D for Black Ops 6 and 7 multiplayer, like the game shows it: kills and assists over deaths. Off when only the running totals cover every match, because those have no assists */
+let EK = false;
+const KA = (r) => r.k + (EK && !r.wz ? r.a || 0 : 0);
+const EKS = (x, key) =>
+  typeof x === "string"
+    ? key === "img" ? x : x.replace(/E?K\/D/g, "EK/D")
+    : Array.isArray(x)
+      ? x.map((y) => EKS(y))
+      : x && typeof x === "object"
+        ? /^Warzone/.test(x.h || "")
+          ? x
+          : Object.fromEntries(Object.entries(x).map(([k, v]) => [k, EKS(v, k)]))
+        : x;
 const yo = () => old() || LONG;
 const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
 function compute(data, o) {
@@ -812,6 +826,7 @@ function compute(data, o) {
   const oth = dd(all.filter((r) => r.g === "NO DATA"));
   const rawCore = all.filter((r) => !["ENDGAME", "CO-OP CAMPAIGN", "NO DATA", "Benchmark Tool"].includes(r.g));
   let mp = dd(rawCore);
+  EK = !!GM.ek && !(old() && lifeTotals(data.mp));
   mp.sort((a, b) => a.st - b.st);
   if (old()) {
     fillTime(mp);
@@ -824,7 +839,7 @@ function compute(data, o) {
     S.m = mp.length;
     S.k = sum(mp, (r) => r.k);
     S.d = sum(mp, (r) => r.d);
-    S.kd = S.d ? S.k / S.d : S.k;
+    S.kd = sum(mp, KA) / (S.d || 1);
     S.a = sum(mp, (r) => r.a);
     S.hs = sum(mp, (r) => r.hs);
     S.sh = sum(mp, (r) => r.sh);
@@ -834,8 +849,8 @@ function compute(data, o) {
       Lo = mp.filter((r) => r.out === "loss");
     S.w = W.length;
     S.l = Lo.length;
-    S.kdw = sum(W, (r) => r.k) / (sum(W, (r) => r.d) || 1);
-    S.kdl = sum(Lo, (r) => r.k) / (sum(Lo, (r) => r.d) || 1);
+    S.kdw = sum(W, KA) / (sum(W, (r) => r.d) || 1);
+    S.kdl = sum(Lo, KA) / (sum(Lo, (r) => r.d) || 1);
     S.sec = sum(mp, (r) => r.du);
     S.h = S.sec / 3600;
     S.kpm = S.sec ? S.k / (S.sec / 60) : 0;
@@ -844,8 +859,8 @@ function compute(data, o) {
     S.k50 = mp.filter((r) => r.k >= 50).length;
     S.k100 = mp.filter((r) => r.k >= 100).length;
     const cand = mp.filter((r) => r.k >= 20);
-    S.br = cand.length ? cand.reduce((a, b) => (b.k / Math.max(b.d, 0.5) > a.k / Math.max(a.d, 0.5) ? b : a)) : null;
-    if (old() && S.br && S.br.k < S.br.d) S.br = null;
+    S.br = cand.length ? cand.reduce((a, b) => (KA(b) / Math.max(b.d, 0.5) > KA(a) / Math.max(a.d, 0.5) ? b : a)) : null;
+    if (old() && S.br && KA(S.br) < S.br.d) S.br = null;
     const minN = (g, t) => {
       for (const m of [25, 15, 8, 4]) {
         const a = g.filter((x) => x.n >= m);
@@ -892,7 +907,7 @@ function compute(data, o) {
           x.forEach((r) => (c[r.rk] = (c[r.rk] || 0) + 1));
           const t = Object.entries(c).sort((p, q) => q[1] - p[1])[0];
           if (t && t[1] >= 50 && t[1] >= x.length * 0.6 && t[1] < x.length) {
-            const kd = (z) => sum(z, (r) => r.k) / (sum(z, (r) => r.d) || 1),
+            const kd = (z) => sum(z, KA) / (sum(z, (r) => r.d) || 1),
               on = x.filter((r) => r.rk === +t[0]),
               off = x.filter((r) => r.rk !== +t[0]);
             S.lvCap = { lv: +t[0], n: t[1] };
@@ -902,7 +917,7 @@ function compute(data, o) {
             ];
           }
         }
-        return [[l, sum(x, (r) => r.k) / (sum(x, (r) => r.d) || 1), x.length]];
+        return [[l, sum(x, KA) / (sum(x, (r) => r.d) || 1), x.length]];
       })
       .flat()
       .filter((x) => x[2] >= 1);
@@ -939,6 +954,7 @@ function compute(data, o) {
       first: day[0].L,
       last: day[day.length - 1].L,
       k: sum(day, (r) => r.k),
+      a: sum(day, (r) => r.a),
       d: sum(day, (r) => r.d),
       w: day.filter((r) => r.out === "win").length,
       l: day.filter((r) => r.out === "loss").length,
@@ -1033,6 +1049,7 @@ function compute(data, o) {
       if (!ts) return null;
       return {
         ts,
+        wz: 1,
         L: tz(ts),
         map: x.Map || "",
         out: (x["Match Outcome"] || "").toLowerCase(),
@@ -1271,11 +1288,12 @@ const AGG = (rows, kf) => {
     const k = kf(r);
     let g = m.get(k);
     if (!g) {
-      g = { key: k, n: 0, k: 0, d: 0, w: 0, l: 0, sec: 0, sc: 0, hs: 0, sh: 0, hi: 0, mk: 0, sk: 0, nk: 0, a: 0, dm: 0, rows: [] };
+      g = { key: k, n: 0, k: 0, ka: 0, d: 0, w: 0, l: 0, sec: 0, sc: 0, hs: 0, sh: 0, hi: 0, mk: 0, sk: 0, nk: 0, a: 0, dm: 0, rows: [] };
       m.set(k, g);
     }
     g.n++;
     g.k += r.k;
+    g.ka += KA(r);
     g.d += r.d;
     g.sec += r.du || 0;
     g.sc += r.sc;
@@ -1293,7 +1311,7 @@ const AGG = (rows, kf) => {
   });
   return [...m.values()].map((g) => ({
     ...g,
-    kd: g.d ? g.k / g.d : g.k,
+    kd: g.d ? g.ka / g.d : g.ka,
     wr: g.w + g.l ? g.w / (g.w + g.l) : 0,
     kpg: g.k / g.n,
     hsr: g.k ? g.hs / g.k : 0,
@@ -1839,15 +1857,15 @@ function extra(R, o) {
     X.wkShare = mp.filter(wk).length / mp.length;
     const wkd = mp.filter(wk),
       wdd = mp.filter((r) => !wk(r));
-    X.wkKd = wkd.length >= 20 ? sum(wkd, (r) => r.k) / (sum(wkd, (r) => r.d) || 1) : null;
-    X.wdKd = wdd.length >= 20 ? sum(wdd, (r) => r.k) / (sum(wdd, (r) => r.d) || 1) : null;
+    X.wkKd = wkd.length >= 20 ? sum(wkd, KA) / (sum(wkd, (r) => r.d) || 1) : null;
+    X.wdKd = wdd.length >= 20 ? sum(wdd, KA) / (sum(wdd, (r) => r.d) || 1) : null;
     const tod = (a, b) => mp.filter((r) => r.L.h >= a && r.L.h < b);
     X.tod = [
       ["Morning", tod(5, 11)],
       ["Afternoon", tod(11, 17)],
       ["Evening", tod(17, 22)],
       ["Night", tod(22, 24).concat(tod(0, 5))],
-    ].map(([l, x]) => ({ l, n: x.length, kd: sum(x, (r) => r.k) / (sum(x, (r) => r.d) || 1) }));
+    ].map(([l, x]) => ({ l, n: x.length, kd: sum(x, KA) / (sum(x, (r) => r.d) || 1) }));
     const hg = AGG(mp, (r) => r.L.h);
     X.bestHr = TOPB(hg, (x) => x.kd, 20);
     const wg = AGG(mp, (r) => Math.floor((Date.parse(r.L.ymd) - Date.parse(R.from)) / (7 * DAYMS)));
@@ -1892,10 +1910,10 @@ function extra(R, o) {
     if (mp.length >= 200) {
       const f = mp.slice(0, 100),
         l = mp.slice(-100);
-      X.kdA = sum(f, (r) => r.k) / (sum(f, (r) => r.d) || 1);
-      X.kdB = sum(l, (r) => r.k) / (sum(l, (r) => r.d) || 1);
+      X.kdA = sum(f, KA) / (sum(f, (r) => r.d) || 1);
+      X.kdB = sum(l, KA) / (sum(l, (r) => r.d) || 1);
     }
-    X.k3 = mp.filter((r) => r.k >= 10 && r.k >= 3 * Math.max(r.d, 1)).length;
+    X.k3 = mp.filter((r) => r.k >= 10 && KA(r) >= 3 * Math.max(r.d, 1)).length;
     X.k20 = mp.filter((r) => r.k >= 20).length;
     X.skins = new Set(mp.map((r) => r.skn).filter(Boolean)).size;
     const fm = AGG(
@@ -1906,7 +1924,7 @@ function extra(R, o) {
     const mid = (+mp[0].st + +mp[mp.length - 1].st) / 2;
     X.h1 = mp.filter((r) => +r.st < mid);
     X.h2 = mp.filter((r) => +r.st >= mid);
-    const kdOf = (a) => sum(a, (r) => r.k) / (sum(a, (r) => r.d) || 1);
+    const kdOf = (a) => sum(a, KA) / (sum(a, (r) => r.d) || 1);
     X.kd1 = X.h1.length >= 20 ? kdOf(X.h1) : null;
     X.kd2 = X.h2.length >= 20 ? kdOf(X.h2) : null;
     X.mapG = AGG(mp, (r) => r.map);
@@ -2134,7 +2152,7 @@ function moreStats(R, o) {
     LT = S.LT,
     s = (f, a) => sum(a || r, f),
     c = (f, a) => (a || r).filter(f).length,
-    kd = (a) => s((x) => x.k, a) / (s((x) => x.d, a) || 1),
+    kd = (a) => s(KA, a) / (s((x) => x.d, a) || 1),
     mx = (f, a) => Math.max(0, ...(a || r).map(f)),
     big = (v) => (v >= 1e5 ? cm(v) : N(Math.round(v))),
     med = (f, a) => {
@@ -2190,7 +2208,7 @@ function moreStats(R, o) {
       () => (s((x) => x.xp, day1) ? [cm(s((x) => x.xp, day1)), "XP earned"] : null),
       () => [N(new Set(day1.map((x) => x.map)).size), "different maps"],
       () => [N(new Set(day1.map((x) => x.g)).size), "different modes"],
-      () => [N(c((x) => x.k > x.d, day1)), "matches with a positive K/D"],
+      () => [N(c((x) => KA(x) > x.d, day1)), "matches with a positive K/D"],
     ],
     time: [
       () => [N(mx((x) => x.n, D)), "matches in your busiest day"],
@@ -2198,14 +2216,14 @@ function moreStats(R, o) {
       () => (X.sessN > 1 && !LT ? [N(X.sessN), "separate play sessions"] : null),
     ],
     kd: [
-      () => [PC(c((x) => x.k > x.d) / r.length), "of matches with a positive K/D" + listed],
+      () => [PC(c((x) => KA(x) > x.d) / r.length), "of matches with a positive K/D" + listed],
       () => (S.w + S.l >= 8 ? [PC(S.w / (S.w + S.l)), "win rate"] : null),
       () => (sc ? [N(Math.round(sc / r.length)), "score per match"] : null),
       () => (X.kd1 && X.kd2 ? [`${f2(X.kd1)} → ${f2(X.kd2)}`, "K/D, first half → second half"] : null),
       card(() => top(WD, (x) => kd(x.l), Math.max(8, lo)), (x) => f2(kd(x.l)), (x) => `K/D on ${x.k}s, your best day of the week`),
       () => (late.length >= 15 ? [f2(kd(late)), "K/D after midnight"] : null),
-      () => [N(c((x) => x.k >= 2 * Math.max(1, x.d) && x.k >= 10)), "games at 2.0 K/D or better"],
-      () => [D1((S.k + S.a) / Math.max(1, S.d)), "kills and assists per death"],
+      () => [N(c((x) => KA(x) >= 2 * Math.max(1, x.d) && x.k >= 10)), "games at 2.0 K/D or better"],
+      () => (EK ? null : [D1((S.k + S.a) / Math.max(1, S.d)), "kills and assists per death"]),
     ],
     kills: [
       card(() => top(D, tot(k)), (x) => N(s(k, x.l)), (x) => "kills in one day, your best · " + SD(x.k)),
@@ -2231,7 +2249,7 @@ function moreStats(R, o) {
     ],
     best: [
       card(() => top(MP, avg((x) => x.sc), lo), (x) => (s((y) => y.sc, x.l) ? N(Math.round(s((y) => y.sc, x.l) / x.n)) : null), (x) => "average score on " + P(x.k)),
-      card(() => top(MP, (x) => c((y) => y.k > y.d, x.l) / x.n, lo), (x) => PC(c((y) => y.k > y.d, x.l) / x.n), (x) => "of games positive on " + P(x.k)),
+      card(() => top(MP, (x) => c((y) => KA(y) > y.d, x.l) / x.n, lo), (x) => PC(c((y) => KA(y) > y.d, x.l) / x.n), (x) => "of games positive on " + P(x.k)),
       card(() => top(MP, (x) => -s((y) => y.d, x.l) / x.n, lo), (x) => D1(s((y) => y.d, x.l) / x.n), (x) => "deaths per game on " + P(x.k) + ", your fewest"),
       card(() => top(MP, tot((x) => x.a)), (x) => N(s((y) => y.a, x.l)), (x) => "assists on " + P(x.k)),
       card(() => top(MP, (x) => mx((y) => y.sk, x.l)), (x) => N(mx((y) => y.sk, x.l)), (x) => "best streak, on " + P(x.k)),
@@ -2506,7 +2524,7 @@ function buildSlides(R, o) {
         cardsOf(
           [
             [N(d.n), pl(d.n, "match", "matches")],
-            [f2(d.d ? d.k / d.d : d.k), "K/D"],
+            [f2(d.d ? KA(d) / d.d : KA(d)), "K/D"],
             [`${N(d.k)} / ${N(d.d)}`, "kills / deaths"],
             [`${d.w}–${d.l}`, "wins–losses"],
             [`${d.best.k}–${d.best.d}`, "best game · " + P(d.best.map)],
@@ -2533,7 +2551,7 @@ function buildSlides(R, o) {
         CARDS(
           [
             [N(d.n), pl(d.n, "match", "matches")],
-            [f2(d.d ? d.k / d.d : d.k), "K/D"],
+            [f2(d.d ? KA(d) / d.d : KA(d)), "K/D"],
             [`${N(d.k)} / ${N(d.d)}`, "kills / deaths"],
             [`${d.w}–${d.l}`, "wins–losses"],
           ],
@@ -2702,7 +2720,10 @@ function buildSlides(R, o) {
           4,
           old() ? 5 : 8,
         );
-    const kh = hp("kd", tier, {});
+    /* EK/D counts assists, so lines about kills alone need the kills to back them up */
+    const kh = hp("kd", tier, {}, (t) =>
+      !EK || (/Two kills|Two for one|Double or nothing/.test(t) ? S.k >= 2 * S.d : /kills than deaths|trade|Trading up|Winning|win the|gunfights|One for one/i.test(t) ? S.k > S.d : true),
+    );
     add(
       nz([
         K("Multiplayer K/D" + ALLM),
@@ -2717,7 +2738,7 @@ function buildSlides(R, o) {
             ],
             3,
           ),
-        LT || noteKd ? NOTE([LT ? LN_ : "", noteKd].filter(Boolean).join(" "), 16) : null,
+        LT || noteKd || EK ? NOTE([EK ? "EK/D counts kills and assists for each death." : "", LT ? LN_ : "", noteKd].filter(Boolean).join(" "), 16) : null,
       ]),
     );
     const kl = LT
@@ -2786,7 +2807,7 @@ function buildSlides(R, o) {
     if (S.lv.length) {
       const lv = S.lv,
         hi = [...lv].sort((a, b) => b[1] - a[1])[0],
-        lo = [...lv].sort((a, b) => a[1] - b[1])[0],
+        lo = [...(EK && lv.filter((x) => x[2] >= 20).length > 1 ? lv.filter((x) => x[2] >= 20) : lv)].sort((a, b) => a[1] - b[1])[0],
         mostP = [...lv].sort((a, b) => b[2] - a[2])[0],
         b20 = [...lv].filter((x) => x[2] >= 20).sort((a, b) => b[1] - a[1])[0];
       const lb = lv.filter((x) => x[2] >= 20),
@@ -2810,7 +2831,7 @@ function buildSlides(R, o) {
                 () => (X.pr1 > X.pr0 ? [N(X.pr1 - X.pr0), "prestiges earned"] : null),
                 () => [N(sum(lr, (r) => r.k)), "kills at level 56 and up"],
                 () => [N(lr.length), "matches at level 56 and up"],
-                () => [f2(sum(lr, (r) => r.k) / (sum(lr, (r) => r.d) || 1)), "K/D at level 56 and up"],
+                () => [f2(sum(lr, KA) / (sum(lr, (r) => r.d) || 1)), "K/D at level 56 and up"],
                 () => [N(Math.max(...lr.map((r) => Math.max(r.rk, r.re)))), "highest level"],
                 () => [N(Math.max(...lr.map((r) => r.k))), "most kills in a match at level 56+"],
                 () => [N(sum(lr, (r) => r.hs)), "headshots at level 56 and up"],
@@ -3912,7 +3933,7 @@ function buildSlides(R, o) {
       (t) => {
         if (/^Kill Confirmed/.test(t) && !(mpOK && /Kill Confirmed/i.test(S.modes[0].key))) return false;
         if (/Hold the Point/.test(t) && !(mpOK && /Hardpoint|Domination/i.test(S.modes[0].key))) return false;
-        if (/Fewer Deaths/.test(t) && !(mpOK && S.kd >= 1.5)) return false;
+        if (/Fewer Deaths/.test(t) && !(mpOK && S.k >= 1.5 * S.d)) return false;
         if (/Prestige Master/.test(t) && !(mpOK && S.lv.length)) return false;
         if (/\{map\}/.test(t) && !(mpOK && share >= 0.25)) return false;
         if (/Round \{n\}/.test(t) && !zmOK) return false;
@@ -3945,7 +3966,12 @@ function buildSlides(R, o) {
         else s.items.push(NOTE(l, 16));
       }
     });
-  return out.map((s, i) => ({ ...s, pal: i % PAL.length, th: GM.id }));
+  return out.map((s, i) => ({
+    ...s,
+    items: EK && !/^Warzone/.test((s.items[0] || {}).s || "") ? EKS(s.items) : s.items,
+    pal: i % PAL.length,
+    th: GM.id,
+  }));
 }
 
 function liteSlides(R, { seed, hp, cardsOf, nz, add, M, P }) {
