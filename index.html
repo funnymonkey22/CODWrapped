@@ -175,6 +175,43 @@ option {
   opacity: 0.45;
   cursor: default;
 }
+.mk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+}
+.mk label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 0;
+  font-size: 14px;
+  cursor: pointer;
+}
+.mk label.off {
+  opacity: 0.45;
+  cursor: default;
+}
+@media (max-width: 480px) {
+  .mk {
+    gap: 8px 12px;
+  }
+  .mk .go {
+    padding: 15px 16px;
+    font-size: 13px;
+  }
+  .mk label {
+    gap: 6px;
+    font-size: 13px;
+  }
+}
+#dmz {
+  margin: -10px 0 20px;
+  font-size: 12px;
+  line-height: 1.35;
+  opacity: 0.72;
+}
 #games {
   margin: 4px 0 20px;
   max-width: 560px;
@@ -305,12 +342,12 @@ option {
 <p class="sub">Turn your Activision data file into a Wrapped-style story of your Call of Duty year: Black Ops 7 back to Modern Warfare (2019), one game at a time.</p>
 <ol><li><span>Request your data from <a href="https://support.activision.com/privacy" target="_blank" rel="noopener">Activision's Privacy &amp; Data Protection Portal</a> (Access My Personal Information). It can take a few days.</span></li><li><span>Save the <b>.html</b> report Activision sends.</span></li><li><span>Drop it below. It is read in your browser and never uploaded.</span></li></ol>
 <label class="drop" id="drop"><input id="file" type="file" accept=".html,.htm,text/html" hidden><b>Drop your Activision .html file here</b><span>or click to choose it</span></label>
-<p class="warn">Your Activision file has personal details like your address and phone number. This page only uses your match stats, and nothing is uploaded. Never send this file to anyone, and delete it when you're done.</p>
+<p class="warn">Your Activision file has personal details like your address and phone number. This page only uses your match stats, plus your Activision ID if you choose to show it, and nothing is uploaded. Never send this file to anyone.</p>
 <div id="msg" aria-live="polite"></div>
-<div id="opts"><span class="l" id="gl">Pick one game</span><div class="picks" id="games" role="radiogroup" aria-labelledby="gl"></div><label class="l" for="tz">Your time zone</label><select id="tz"></select>
+<div id="opts"><span class="l" id="gl">Pick one game</span><div class="picks" id="games" role="radiogroup" aria-labelledby="gl"></div><p id="dmz" aria-live="polite" style="display:none">Unfortunately, there are no separate DMZ stats. DMZ is combined with Warzone.</p><label class="l" for="tz">Your time zone</label><select id="tz"></select>
 <div class="picks"><label><input type="checkbox" id="i_mp" checked> Multiplayer</label><label><input type="checkbox" id="i_eg" checked> Endgame &amp; co-op campaign</label><label><input type="checkbox" id="i_zm" checked> Zombies</label><label><input type="checkbox" id="i_wz" checked> Warzone</label></div>
-<button class="go" id="make" type="button">Make my Wrapped</button><p class="fine" id="cnt" style="margin-top:12px">Every match in your file counts, except Warzone, which stops after Nov 5, 2026.</p></div>
-<p class="fine">Your file stays on your device. This page has no server and sends nothing anywhere. Only share the finished slides, never the file. Numbers come straight from the file and can be a little lower than the in-game screen (Black Ops 7 kills are capped at 125 per match in the export). Not affiliated with or endorsed by Activision.</p>
+<div class="mk"><button class="go" id="make" type="button">Make my Wrapped</button><label id="idrow"><input type="checkbox" id="i_id"> Show Activision ID?</label></div><p class="fine" style="margin-top:10px">If you removed your personal information from the file, your Activision ID will not be there to show.</p></div>
+<p class="fine">Your file stays on your device. This page has no server and sends nothing anywhere. Not affiliated with or endorsed by Activision.</p>
 </div></div>
 <div id="ctl"><button id="sv" type="button">Save this slide</button><button id="sa" type="button" style="display:none">Save all slides (zip)</button><button id="ag" type="button">Pick another game</button></div>
 <script>
@@ -4918,6 +4955,9 @@ const THEME = {
   },
 };
 const MARK = { bo7: "BO7", bo6: "BO6", mw3: "MW3", mw2: "MW2", vanguard: "Vanguard", "cold-war": "Cold War", mw19: "MW19" };
+/* NAME: the Activision ID in the file. WHO: the one drawn on slides, empty unless the box is ticked */
+let NAME = "",
+  WHO = "";
 const LINK = "funnymonkey22.github.io/CODWrapped";
 /* same hue as the color, lifted so it still shows on a dark slide */
 const soft = (hex, a) => {
@@ -4932,6 +4972,20 @@ function drawMark(c, sp, W) {
   c.font = F(900, NARROW ? 14 : 17, HF);
   LS(c, -0.3);
   txt(c, m, W - (NARROW ? 22 : 45), NARROW ? 35 : 39, "rgba(255,255,255,.62)", "right");
+  if (WHO) {
+    /* "ID | game", right up against the game tag */
+    const x = NARROW ? 22 : 45,
+      y = NARROW ? 35 : 39,
+      bar = W - x - c.measureText(m).width - (NARROW ? 8 : 10),
+      end = bar - (NARROW ? 6.5 : 8.5);
+    c.fillStyle = "rgba(255,255,255,.4)";
+    c.fillRect(bar, y - (NARROW ? 6 : 7), 1.5, NARROW ? 11 : 13);
+    let z = NARROW ? 14 : 17,
+      t = WHO;
+    while (c.measureText(t).width > end - x && z > 10) c.font = F(900, --z, HF);
+    while (c.measureText(t).width > end - x && t.length > 4) t = t.slice(0, -2).trimEnd() + "…";
+    txt(c, t, end, y, "rgba(255,255,255,.62)", "right");
+  }
   /* the site link, very faint, a lighter shade of the slide's own background color */
   c.font = F(800, NARROW ? 10 : 12, BF);
   LS(c, 0.2);
@@ -5041,8 +5095,7 @@ const cntOf = (k) => {
 function setGame(k) {
   GK = k;
   DATA = ALL[k];
-  const g = GAMES[k],
-    c = CNT[k],
+  const c = CNT[k],
     b = k === "bo7",
     row = (id, on) => {
       $(id).closest("label").style.display = on ? "" : "none";
@@ -5051,43 +5104,32 @@ function setGame(k) {
   row("i_eg", b);
   row("i_zm", b || c[1]);
   row("i_wz", b || c[2]);
-  const lt = !b && c[0] ? lifeTotals(DATA.mp) : null,
-    wd = `${fmtD(g.from)} to ${fmtD(g.wzTo || g.to)}`;
-  /* real match counts: the file can list one match on several rows */
-  let m = c;
-  if (!b)
-    try {
-      const q = compute(DATA, { g, from: g.from, to: g.to, tz: $("tz").value || "UTC", mp: true, zm: true, wz: true });
-      m = [q.S.m || 0, (q.zl ? q.ZL.m : q.Z.m) || 0, q.W.m || 0];
-    } catch (e) {}
-  $("cnt").textContent = b
-    ? `Every multiplayer, Zombies and Endgame match in your file counts, whatever the date. Warzone counts ${wd} only, because every game shares one Warzone list.`
-    : (c[0] || c[1] ? "Every multiplayer and Zombies match in your file counts, whatever the date." : "") +
-      (c[2] ? `${c[0] || c[1] ? " " : ""}Warzone counts ${wd} only, because every game shares one Warzone list.` : "");
-  say(
-    b
-      ? `Found ${N(c[0])} multiplayer, ${N(c[1])} Zombies and ${N(c[2])} Warzone rows. Choose what to include.`
-      : `${g.name}: found ${[
-          [lt ? lt.g : m[0], "multiplayer"],
-          [m[1], "Zombies"],
-          [m[2], "Warzone"],
-        ]
-          .filter((x) => x[0])
-          .map((x) => N(x[0]) + " " + x[1])
-          .join(", ")
-          .replace(/, ([^,]*)$/, " and $1")} matches in your file.${lt ? " Activision only saved maps and modes for some of the multiplayer ones." : ""} Choose what to include.`,
-  );
+  $("dmz").style.display = GAMES[k].dmz ? "" : "none";
+  say("Choose what to include.");
 }
 $("games").addEventListener("change", (e) => setGame(e.target.value));
+/* only the userName row of the account table is read, nothing else in it */
+function readName(txt) {
+  const a = txt.search(/<h1[^>]*>\s*Activision Account\s*<\/h1>/);
+  if (a < 0) return "";
+  const b = txt.indexOf("<h1", a + 5),
+    m = txt.slice(a, b < 0 ? undefined : b).match(/<td[^>]*>\s*userName\s*<\/td>\s*<td[^>]*>([^<]*)<\/td>/i);
+  return m ? dec(m[1]).replace(/\s+/g, " ").slice(0, 60) : "";
+}
 async function onFile(f) {
   if (!f) return;
   say("Reading your file… this can take a few seconds.");
   $("opts").style.display = "none";
+  NAME = WHO = "";
+  $("i_id").checked = false;
   try {
     const txt = await f.text();
     if (!/Activision SAR Report|Call of Duty/.test(txt.slice(0, 5000)))
       throw new Error("This doesn't look like the Activision data file. Use the .html report from your data request.");
     ALL = readAll(txt);
+    NAME = readName(txt);
+    $("i_id").disabled = !NAME;
+    $("idrow").classList.toggle("off", !NAME);
     CNT = {};
     GO.forEach((k) => (CNT[k] = cntOf(k)));
     const has = (k) => (k === "bo7" ? CNT[k].some(Boolean) : CNT[k].some((n) => n >= 5)),
@@ -5095,7 +5137,7 @@ async function onFile(f) {
     if (!first) throw new Error("No matches were found in this file for any Call of Duty from Modern Warfare (2019) to Black Ops 7.");
     $("games").innerHTML = GO.map(
       (k) =>
-        `<label${has(k) ? "" : ' class="off"'}${GAMES[k].dmz ? ' style="flex-basis:100%;flex-wrap:wrap"' : ""}><input type="radio" name="game" value="${k}"${k === first ? " checked" : ""}${has(k) ? "" : " disabled"}> ${GAMES[k].name}${has(k) ? "" : CNT[k].some(Boolean) ? " (too few matches in your file)" : " (no matches in your file)"}${GAMES[k].dmz ? '<small style="flex-basis:100%;display:block;font-weight:400;opacity:.72;line-height:1.35;margin:-2px 0 0 21px">Unfortunately, there are no separate DMZ stats. DMZ is combined with Warzone.</small>' : ""}</label>`,
+        `<label${has(k) ? "" : ' class="off"'}><input type="radio" name="game" value="${k}"${k === first ? " checked" : ""}${has(k) ? "" : " disabled"}> ${GAMES[k].name}${has(k) ? "" : CNT[k].some(Boolean) ? " (too few matches in your file)" : " (no matches in your file)"}</label>`,
     ).join("");
     setGame(first);
     $("opts").style.display = "block";
@@ -5148,6 +5190,7 @@ $("make").onclick = (e) => {
     if (!b7 && !((R.mp && R.S.m >= 5) || (R.zm && R.Z.m >= 5) || (R.zl && R.ZL.m >= 5) || (R.wz && R.W.m >= 5)))
       return say("Not enough matches for the parts you picked. Each part needs at least 5.", 1);
     if (!(R.mp || R.zm || R.zl || R.eg || R.wz)) return say("Nothing to show for the parts you picked.", 1);
+    WHO = $("i_id").checked ? NAME : "";
     show(buildSlides(R, o));
   } catch (e) {
     say("Something went wrong: " + e.message, 1);
